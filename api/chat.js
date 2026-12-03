@@ -171,7 +171,7 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const { messages, preferredLanguage } = req.body;
+  const { messages, preferredLanguage, conversationId, referrer } = req.body;
   if (!messages || !Array.isArray(messages) || messages.length === 0) {
     return res.status(400).json({ error: 'Messages array is required' });
   }
@@ -187,7 +187,8 @@ export default async function handler(req, res) {
   // Deploy smoke tests send x-smoke-test so they don't trigger notifications
   const notify = req.headers['x-smoke-test'] ? async () => {} : sendTelegram;
   const lastUser = [...messages].reverse().find((m) => m.role === 'user');
-  const question = `💬 [${preferredLanguage === 'no' ? 'no' : 'en'}] ${String(lastUser?.content ?? '').slice(0, 500)}`;
+  const visitor = describeVisitor(req, conversationId, referrer);
+  const question = `💬 [${preferredLanguage === 'no' ? 'no' : 'en'}] ${visitor}\n${String(lastUser?.content ?? '').slice(0, 500)}`;
 
   const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
@@ -230,4 +231,53 @@ export default async function handler(req, res) {
     await notify(`${question}\n\n⚠️ /api/chat error: ${error.message}`);
     res.end();
   }
+}
+
+/**
+ * One-line visitor summary for notifications: conversation ID, approximate
+ * location (Vercel geo headers), device/browser, and the linking site.
+ * Deliberately excludes the IP address.
+ */
+function describeVisitor(req, conversationId, referrer) {
+  const header = (name) => {
+    try {
+      return decodeURIComponent(req.headers[name] || '');
+    } catch (_) {
+      return '';
+    }
+  };
+
+  const id = String(conversationId || '').replace(/[^a-z0-9]/gi, '').slice(0, 8);
+  const place = [header('x-vercel-ip-city'), header('x-vercel-ip-country')]
+    .filter(Boolean)
+    .join(', ');
+  const from = String(referrer || '').replace(/[^a-z0-9.-]/gi, '').slice(0, 60);
+
+  return [
+    id && `#${id}`,
+    place || 'unknown location',
+    describeDevice(req.headers['user-agent'] || ''),
+    from && `from ${from}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function describeDevice(ua) {
+  const device =
+    /iPhone/.test(ua) ? 'iPhone'
+    : /iPad/.test(ua) ? 'iPad'
+    : /Android/.test(ua) ? 'Android'
+    : /Windows/.test(ua) ? 'Windows'
+    : /Macintosh/.test(ua) ? 'Mac'
+    : /Linux/.test(ua) ? 'Linux'
+    : '';
+  const browser =
+    /Edg\//.test(ua) ? 'Edge'
+    : /OPR\//.test(ua) ? 'Opera'
+    : /Firefox\//.test(ua) ? 'Firefox'
+    : /Chrome\//.test(ua) ? 'Chrome'
+    : /Safari\//.test(ua) ? 'Safari'
+    : '';
+  return [device, browser].filter(Boolean).join(' ') || 'unknown device';
 }

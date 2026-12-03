@@ -44,6 +44,31 @@
     return document.documentElement.lang === 'no' ? 'no' : 'en';
   }
 
+  /**
+   * Short random ID per visitor tab, so notifications from one visitor can be grouped
+   */
+  const CONVERSATION_ID = (function () {
+    const fresh = Math.random().toString(16).slice(2, 6);
+    try {
+      const saved = sessionStorage.getItem('chatConversationId');
+      if (saved) return saved;
+      sessionStorage.setItem('chatConversationId', fresh);
+    } catch (_) {}
+    return fresh;
+  })();
+
+  /**
+   * Host of the external page that linked to the site, if any
+   */
+  function getReferrer() {
+    try {
+      const host = new URL(document.referrer).hostname;
+      return host && host !== window.location.hostname ? host : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   function fmtText(text) {
     const safe = text
       .replace(/&/g, '&amp;')
@@ -190,6 +215,8 @@
         body: JSON.stringify({
           messages: state.history,
           preferredLanguage: preferredLang,
+          conversationId: CONVERSATION_ID,
+          referrer: getReferrer(),
         }),
       });
 
