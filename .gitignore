@@ -17,3 +17,6 @@ node_modules/
 
 .vercel
 .env*
+
+# Local browser-automation output
+.playwright-mcp/
