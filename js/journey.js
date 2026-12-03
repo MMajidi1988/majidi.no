@@ -1,7 +1,9 @@
 /**
  * majidi.no — Journey map
- * Scroll-driven map of the path from Isfahan to Sandefjord: each step card
- * moves the camera, draws the next stretch of the route and shows a tag.
+ * Auto-playing map of the path from Isfahan to Sandefjord. When the section
+ * scrolls into view it plays stage by stage: the camera moves, the next
+ * stretch of the route draws, a tag names the place, and the side panel
+ * slides to that stage's card. Story-style progress bars allow jumping.
  */
 
 (function () {
@@ -30,6 +32,16 @@
   const OVERVIEW = [500, 470, 1000];
   const MAP_URL = 'assets/images/journey-map.svg';
 
+  // Time on each stage while playing; the flight stage also needs ~3.7 s to fly
+  const DWELL = 4500;
+  const FLIGHT_DWELL = 7500;
+
+  const LABELS = {
+    play: { en: 'Play journey', no: 'Spill av reisen' },
+    pause: { en: 'Pause journey', no: 'Sett reisen på pause' },
+    replay: { en: 'Replay journey', no: 'Spill av reisen på nytt' },
+  };
+
   const DOM = {
     map: () => document.getElementById('journeyMap'),
     svg: () => document.getElementById('journeySvg'),
@@ -44,6 +56,10 @@
     tags: () => document.querySelectorAll('#journeyMap .jr-tag'),
     steps: () => document.querySelectorAll('.jr-step'),
     askButtons: () => document.querySelectorAll('.jr-ask'),
+    section: () => document.getElementById('journey'),
+    side: () => document.getElementById('journeySide'),
+    playBtn: () => document.getElementById('journeyPlay'),
+    dots: () => document.querySelectorAll('.jr-dot'),
   };
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -207,8 +223,17 @@
     DOM.tags().forEach((tag) => {
       tag.classList.toggle('active', Number(tag.dataset.stage) === n);
     });
+    // Cards before the current one leave upwards, later ones wait below
     DOM.steps().forEach((step) => {
-      step.classList.toggle('active', Number(step.dataset.stage) === n);
+      const s = Number(step.dataset.stage);
+      step.classList.toggle('active', s === n);
+      step.classList.toggle('past', s < n);
+    });
+    DOM.dots().forEach((dot) => {
+      const s = Number(dot.dataset.stage);
+      dot.classList.toggle('active', s === n);
+      dot.classList.toggle('done', s < n);
+      dot.setAttribute('aria-current', s === n ? 'step' : 'false');
     });
     renderYears(n, animate);
 
@@ -253,18 +278,123 @@
     }
   }
 
-  function initSteps() {
-    // On small screens the sticky map covers the top half, so trigger below it
-    const stacked = window.matchMedia('(max-width: 900px)').matches;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) setStage(Number(entry.target.dataset.stage), true);
-        });
-      },
-      { rootMargin: stacked ? '-72% 0px -26% 0px' : '-45% 0px -45% 0px' }
+  /* ─── Autoplay ─── */
+
+  const player = {
+    playing: false,
+    ended: false,
+    visible: false,
+    hold: false,
+    started: false,
+    timer: 0,
+    due: 0,
+    remaining: 0,
+  };
+
+  function dwell(n) {
+    return n === FLIGHT_STAGE ? FLIGHT_DWELL : DWELL;
+  }
+
+  function canRun() {
+    return player.playing && player.visible && !player.hold;
+  }
+
+  function pauseTimer() {
+    if (!player.timer) return;
+    clearTimeout(player.timer);
+    player.timer = 0;
+    player.remaining = Math.max(0, player.due - performance.now());
+  }
+
+  function resumeTimer() {
+    if (player.timer || !canRun()) return;
+    player.due = performance.now() + player.remaining;
+    player.timer = setTimeout(advance, player.remaining);
+  }
+
+  function advance() {
+    player.timer = 0;
+    if (stage < STAGES.length - 1) {
+      goTo(stage + 1);
+    } else {
+      player.playing = false;
+      player.ended = true;
+      refresh();
+    }
+  }
+
+  /**
+   * Show stage n and restart its dwell timer and progress bar
+   */
+  function goTo(n) {
+    pauseTimer();
+    player.ended = false;
+    player.remaining = dwell(n);
+    DOM.section().style.setProperty('--dwell', `${dwell(n)}ms`);
+    setStage(n, true);
+    refresh();
+  }
+
+  /**
+   * Sync classes and the play button with the player state, then run or pause
+   */
+  function refresh() {
+    const section = DOM.section();
+    section.classList.toggle('jr-playing', player.playing);
+    section.classList.toggle('jr-paused', player.playing && !canRun());
+
+    const state = player.ended ? 'replay' : player.playing ? 'pause' : 'play';
+    const btn = DOM.playBtn();
+    btn.dataset.state = state;
+    btn.setAttribute('aria-label', LABELS[state][lang()]);
+
+    if (canRun()) resumeTimer();
+    else pauseTimer();
+  }
+
+  function initPlayer() {
+    DOM.playBtn().addEventListener('click', () => {
+      if (player.ended) {
+        player.playing = true;
+        goTo(0);
+        return;
+      }
+      player.playing = !player.playing;
+      refresh();
+    });
+
+    // Jumping keeps playing from the chosen stop if the journey was playing
+    DOM.dots().forEach((dot) =>
+      dot.addEventListener('click', () => {
+        trackEvent('journey_jump', { event_label: dot.dataset.stage });
+        goTo(Number(dot.dataset.stage));
+      })
     );
-    DOM.steps().forEach((step) => observer.observe(step));
+
+    // Hold while the visitor reads or uses the card
+    const side = DOM.side();
+    const hold = (on) => () => {
+      player.hold = on;
+      refresh();
+    };
+    side.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && hold(true)());
+    side.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && hold(false)());
+    side.addEventListener('focusin', hold(true));
+    side.addEventListener('focusout', hold(false));
+
+    // Start on first sight; pause whenever the section is off screen
+    new IntersectionObserver(
+      ([entry]) => {
+        player.visible = entry.isIntersecting;
+        if (player.visible && !player.started) {
+          player.started = true;
+          player.playing = !reducedMotion.matches;
+          trackEvent('journey_autoplay_start');
+        }
+        refresh();
+      },
+      { threshold: 0.45 }
+    ).observe(DOM.map());
   }
 
   function initAsk() {
@@ -283,11 +413,16 @@
 
     loadLand();
     setStage(0, false);
-    initSteps();
+    player.remaining = dwell(0);
+    DOM.section().style.setProperty('--dwell', `${dwell(0)}ms`);
+    initPlayer();
     initAsk();
 
     new ResizeObserver(() => applyCamera(camera)).observe(map);
-    window.addEventListener('langChange', () => renderYears(stage, false));
+    window.addEventListener('langChange', () => {
+      renderYears(stage, false);
+      refresh();
+    });
   }
 
   if (document.readyState === 'loading') {

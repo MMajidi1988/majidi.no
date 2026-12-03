@@ -16,15 +16,14 @@
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   gap: 3rem;
-  align-items: start;
+  align-items: stretch;
 }
 
 /* ─── Map ─── */
 
 .jr-map {
-  position: sticky;
-  top: 96px;
-  height: min(72vh, 640px);
+  position: relative;
+  height: min(66vh, 600px);
   border: 1px solid var(--bdr2);
   border-radius: var(--r2);
   overflow: hidden;
@@ -226,69 +225,165 @@
   color: var(--warm2);
 }
 
-.jr-skip {
-  position: absolute;
-  right: 1rem;
-  bottom: 1rem;
-  padding: 0.4rem 0.85rem;
-  border: 1px solid var(--bdr2);
-  border-radius: 999px;
-  background: rgba(6, 13, 24, 0.8);
-  color: var(--dim);
-  font-family: var(--fm);
-  font-size: 0.72rem;
-  text-decoration: none;
-  backdrop-filter: blur(6px);
-  transition: color 0.2s ease, border-color 0.2s ease;
+/* ─── Side panel: one card at a time, sliding with the journey ─── */
+
+.jr-side {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1.75rem;
+  min-width: 0;
 }
 
-.jr-skip:hover,
-.jr-skip:focus-visible {
-  color: var(--warm2);
-  border-color: var(--warm-bdr);
-  outline: none;
-}
-
-/* ─── Steps ─── */
-
+/* All cards share one grid cell, so the panel is as tall as the tallest card */
 .jr-steps {
+  display: grid;
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-/* Kept short so the journey is about three screens long */
 .jr-step {
-  min-height: 48vh;
+  grid-area: 1 / 1;
   display: flex;
   align-items: center;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(28px);
+  transition:
+    opacity 0.45s ease,
+    transform 0.6s cubic-bezier(0.16, 1, 0.3, 1),
+    visibility 0s linear 0.6s;
 }
 
-.jr-step:first-child {
-  min-height: 36vh;
-  align-items: flex-start;
+.jr-step.past {
+  transform: translateY(-28px);
 }
 
-.jr-step:last-child {
-  min-height: 50vh;
+.jr-step.active {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0.15s, 0.15s, 0s;
 }
 
 .jr-card {
   width: 100%;
   padding: 2rem 2.25rem;
-  border: 1px solid var(--bdr);
+  border: 1px solid var(--warm-bdr);
   border-radius: var(--r2);
-  background: linear-gradient(135deg, rgba(19, 34, 56, 0.55), rgba(19, 34, 56, 0.25));
-  opacity: 0.35;
-  transform: scale(0.97);
-  transition: opacity 0.5s ease, transform 0.5s ease, border-color 0.5s ease;
+  background: linear-gradient(135deg, rgba(19, 34, 56, 0.6), rgba(19, 34, 56, 0.3));
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.3);
 }
 
-.jr-step.active .jr-card {
-  opacity: 1;
-  transform: none;
-  border-color: var(--warm-bdr);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.3);
+/* ─── Controls: play/pause + story-style progress bars ─── */
+
+.jr-controls {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.jr-play {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--warm-bdr);
+  border-radius: 50%;
+  background: var(--warm-d);
+  color: var(--warm2);
+  cursor: pointer;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.jr-play:hover {
+  background: var(--warm-g);
+  transform: scale(1.06);
+}
+
+.jr-play svg {
+  width: 16px;
+  height: 16px;
+  display: none;
+}
+
+.jr-play[data-state='play'] .jr-i-play,
+.jr-play[data-state='pause'] .jr-i-pause,
+.jr-play[data-state='replay'] .jr-i-replay {
+  display: block;
+}
+
+.jr-dots {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.4rem;
+  padding-top: 0.55rem;
+}
+
+.jr-dot {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dim2);
+  cursor: pointer;
+  text-align: left;
+}
+
+.jr-bar {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bdr2);
+  overflow: hidden;
+}
+
+.jr-bar > i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, var(--warm), var(--warm2));
+}
+
+.jr-dot.done .jr-bar > i,
+.jr-dot.active .jr-bar > i {
+  width: 100%;
+}
+
+/* While playing, the current bar fills over the stage's dwell time */
+.jr-playing .jr-dot.active .jr-bar > i {
+  animation: jr-fill var(--dwell, 4500ms) linear forwards;
+}
+
+.jr-paused .jr-dot.active .jr-bar > i {
+  animation-play-state: paused;
+}
+
+@keyframes jr-fill {
+  from { width: 0; }
+  to { width: 100%; }
+}
+
+.jr-dot-year {
+  font-family: var(--fm);
+  font-size: 0.68rem;
+  transition: color 0.3s ease;
+}
+
+.jr-dot.active .jr-dot-year,
+.jr-dot:hover .jr-dot-year {
+  color: var(--warm2);
+}
+
+.jr-play:focus-visible,
+.jr-dot:focus-visible {
+  outline: 2px solid var(--warm2);
+  outline-offset: 3px;
 }
 
 .jr-kicker {
@@ -369,27 +464,27 @@
 /* ─── Small screens: map on top, cards scroll beneath ─── */
 
 @media (max-width: 900px) {
+  /* Controls first, right under the map, so they never jump as cards change height */
   .jr {
     grid-template-columns: 1fr;
-    gap: 0;
+    gap: 1.25rem;
   }
 
   .jr-map {
-    top: 76px;
-    height: 38vh;
-    z-index: 2;
+    height: 44vh;
   }
 
-  .jr-step,
-  .jr-step:first-child,
-  .jr-step:last-child {
-    min-height: 50vh;
-    align-items: center;
+  .jr-side {
+    flex-direction: column-reverse;
+    gap: 1.25rem;
+  }
+
+  .jr-step {
+    align-items: flex-start;
   }
 
   .jr-card {
     padding: 1.25rem 1.35rem;
-    background: rgba(12, 24, 41, 0.9);
   }
 
   .jr-card h3 {
@@ -412,11 +507,16 @@
 
 @media (prefers-reduced-motion: reduce) {
   .jr-seg,
-  .jr-card,
+  .jr-step,
   .jr-tag,
   .jr-pin > i,
   .jr-pin > span {
     transition: none;
+  }
+
+  .jr-step,
+  .jr-step.past {
+    transform: none;
   }
 
   .jr-pin-now.visited > i {
