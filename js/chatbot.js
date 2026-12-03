@@ -401,6 +401,16 @@
       window.addEventListener('langChange', (e) =>
         updateChatLang(this, e.detail.lang)
       );
+
+      // Other sections (e.g. the journey map) open the chat with a ready question
+      window.addEventListener('chatAsk', (e) => {
+        const question = e.detail && e.detail.question;
+        if (!question) return;
+        this.show();
+        if (this.streaming) return;
+        this.els.input.value = question;
+        sendMessage(this);
+      });
     },
 
     show() {
